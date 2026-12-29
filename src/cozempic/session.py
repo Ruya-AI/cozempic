@@ -336,7 +336,7 @@ def _session_id_from_process() -> str | None:
 
     try:
         result = subprocess.run(
-            ["lsof", "-p", str(claude_pid)],
+            ["lsof", "-n", "-P", "-p", str(claude_pid)],
             capture_output=True, text=True, timeout=5,
         )
         import re
