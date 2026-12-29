@@ -184,3 +184,46 @@ class TestFindClaudePid:
             ),
         ):
             assert find_claude_pid() is None
+
+
+class TestSessionIdFromProcess:
+    """lsof must not do DNS lookups: only file paths are read from its output."""
+
+    UUID = "0a1b2c3d-1111-2222-3333-444455556666"
+
+    def _lsof_output(self) -> str:
+        return (
+            "COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME\n"
+            f"claude 300 u 20r DIR 0,40 0 1 /home/u/.claude/tasks/{self.UUID}\n"
+            "claude 300 u 21u IPv4 0t0 TCP 10.0.0.2:46278->160.79.104.10:443 (ESTABLISHED)\n"
+        )
+
+    def test_lsof_runs_without_host_or_port_lookups(self):
+        from cozempic.session import _session_id_from_process
+
+        with (
+            patch("cozempic.session.find_claude_pid", return_value=300),
+            patch(
+                "cozempic.session.subprocess.run",
+                return_value=SimpleNamespace(stdout=self._lsof_output()),
+            ) as run,
+        ):
+            _session_id_from_process()
+
+        argv = run.call_args.args[0]
+        assert argv[0] == "lsof"
+        assert "-n" in argv, "lsof without -n can do reverse DNS lookups for socket addresses"
+        assert "-P" in argv
+        assert argv[-2:] == ["-p", "300"]
+
+    def test_session_uuid_still_parsed_from_numeric_output(self):
+        from cozempic.session import _session_id_from_process
+
+        with (
+            patch("cozempic.session.find_claude_pid", return_value=300),
+            patch(
+                "cozempic.session.subprocess.run",
+                return_value=SimpleNamespace(stdout=self._lsof_output()),
+            ),
+        ):
+            assert _session_id_from_process() == self.UUID
